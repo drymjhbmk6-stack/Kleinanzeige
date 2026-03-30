@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "KleinanzeigenTool (WinForms)",
+      "runtimeExecutable": "dotnet",
+      "runtimeArgs": ["run", "--project", "C:\\Cam2Rent\\Kleinanzeige\\KleinanzeigenTool.csproj"],
+      "port": 0
+    }
+  ]
+}

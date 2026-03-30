@@ -1,0 +1,9 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(dotnet build:*)",
+      "Bash(taskkill /PID 46040 /F)",
+      "Bash(gh auth:*)"
+    ]
+  }
+}
