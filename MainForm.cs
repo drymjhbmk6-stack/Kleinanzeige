@@ -27,6 +27,7 @@ namespace KleinanzeigenTool
         private TextBox txtKategorie = null!;
         private TextBox txtUnterkategorie = null!;
         private TextBox txtArt = null!;
+        private ComboBox cmbVersand = null!;
         private RichTextBox rtbBeschreibung = null!;
         private NumericUpDown numPreis = null!;
         private ComboBox cmbPreisTyp = null!;
@@ -39,8 +40,10 @@ namespace KleinanzeigenTool
         private Button btnBrowserSchliessen = null!;
         private Button btnEinloggen = null!;
         private Button btnLoginBestaetigen = null!;
+        private Button btnStartenUndEinloggen = null!;
         private ComboBox cmbVorlageAuto = null!;
         private Button btnAnzeigeErstellen = null!;
+        private Button btnAbbrechen = null!;
         private RichTextBox rtbProtokoll = null!;
         private Label lblAutoStatus = null!;
 
@@ -63,6 +66,8 @@ namespace KleinanzeigenTool
         private TextBox txtChromeDriverPfad = null!;
         private NumericUpDown numWartezeit = null!;
         private CheckBox chkBrowserSichtbar = null!;
+        private CheckBox chkWindowsAutostart = null!;
+        private CheckBox chkSchedulerAutostart = null!;
 
         // ================================================================
         // Konstruktor
@@ -184,18 +189,19 @@ namespace KleinanzeigenTool
             pnlForm.Controls.Add(txtArt);
             y += 30;
 
-            // Beschreibung
-            pnlForm.Controls.Add(MakeLabel("Beschreibung:", lx, y, lw));
-            rtbBeschreibung = new RichTextBox
+            // Versand
+            pnlForm.Controls.Add(MakeLabel("Versand:", lx, y, lw));
+            cmbVersand = new ComboBox
             {
-                Left        = fx,
-                Top         = y,
-                Width       = fw,
-                Height      = 100,
-                ScrollBars  = RichTextBoxScrollBars.Vertical
+                Left          = fx,
+                Top           = y,
+                Width         = 200,
+                DropDownStyle = ComboBoxStyle.DropDownList
             };
-            pnlForm.Controls.Add(rtbBeschreibung);
-            y += 110;
+            cmbVersand.Items.AddRange(new object[] { "Versand möglich", "Nur Abholung" });
+            cmbVersand.SelectedIndex = 0;
+            pnlForm.Controls.Add(cmbVersand);
+            y += 30;
 
             // Preis + Preistyp
             pnlForm.Controls.Add(MakeLabel("Preis (EUR):", lx, y, lw));
@@ -221,6 +227,30 @@ namespace KleinanzeigenTool
             pnlForm.Controls.Add(cmbPreisTyp);
             y += 30;
 
+            // Beschreibung
+            pnlForm.Controls.Add(MakeLabel("Beschreibung:", lx, y, lw));
+            rtbBeschreibung = new RichTextBox
+            {
+                Left       = fx,
+                Top        = y,
+                Width      = fw,
+                Height     = 300,
+                ScrollBars = RichTextBoxScrollBars.None
+            };
+            rtbBeschreibung.ContentsResized += (s, e) =>
+            {
+                var rtb = (RichTextBox)s!;
+                int newH = Math.Max(300, e.NewRectangle.Height + 10);
+                int diff = newH - rtb.Height;
+                if (diff == 0) return;
+                rtb.Height = newH;
+                foreach (Control ctrl in pnlForm.Controls)
+                    if (ctrl != rtb && ctrl.Top > rtb.Top)
+                        ctrl.Top += diff;
+            };
+            pnlForm.Controls.Add(rtbBeschreibung);
+            y += 310;
+
             // PLZ + Ort
             pnlForm.Controls.Add(MakeLabel("PLZ:", lx, y, lw));
             txtPLZ = new TextBox { Left = fx, Top = y, Width = 80 };
@@ -237,15 +267,19 @@ namespace KleinanzeigenTool
                 Left   = lx,
                 Top    = y,
                 Width  = fx + fw - lx,
-                Height = 160
+                Height = 190
             };
             int bw = grpBilder.Width - 105;
-            lstBilder = new ListBox { Left = 8, Top = 20, Width = bw, Height = 130 };
-            var btnBildAdd = new Button { Text = "Hinzufuegen", Left = bw + 14, Top = 20, Width = 85, Height = 28 };
-            var btnBildRem = new Button { Text = "Entfernen",   Left = bw + 14, Top = 54, Width = 85, Height = 28 };
-            btnBildAdd.Click += BtnBildHinzufuegen_Click;
-            btnBildRem.Click += BtnBildEntfernen_Click;
-            grpBilder.Controls.AddRange(new Control[] { lstBilder, btnBildAdd, btnBildRem });
+            lstBilder = new ListBox { Left = 8, Top = 20, Width = bw, Height = 160 };
+            var btnBildAdd  = new Button { Text = "Hinzufuegen", Left = bw + 14, Top = 20,  Width = 85, Height = 28 };
+            var btnBildRem  = new Button { Text = "Entfernen",   Left = bw + 14, Top = 54,  Width = 85, Height = 28 };
+            var btnBildHoch = new Button { Text = "▲ Hoch",      Left = bw + 14, Top = 100, Width = 85, Height = 28 };
+            var btnBildRunt = new Button { Text = "▼ Runter",    Left = bw + 14, Top = 134, Width = 85, Height = 28 };
+            btnBildAdd.Click  += BtnBildHinzufuegen_Click;
+            btnBildRem.Click  += BtnBildEntfernen_Click;
+            btnBildHoch.Click += (s, e) => BildVerschieben(-1);
+            btnBildRunt.Click += (s, e) => BildVerschieben(1);
+            grpBilder.Controls.AddRange(new Control[] { lstBilder, btnBildAdd, btnBildRem, btnBildHoch, btnBildRunt });
             pnlForm.Controls.Add(grpBilder);
 
             split.Panel2.Controls.Add(pnlForm);
@@ -262,74 +296,75 @@ namespace KleinanzeigenTool
         {
             var tab = new TabPage("Automatisierung");
 
-            var split = new SplitContainer
-            {
-                Dock       = DockStyle.Fill,
-                FixedPanel = FixedPanel.Panel1
-            };
+            // ---- Oberer Steuerungsbereich (feste Höhe) ----
+            var pnlControls = new Panel { Dock = DockStyle.Top, Height = 250, Padding = new Padding(4) };
 
-            // ---- Linke Steuerungsseite (Dock-basiert, passt sich an) ----
-            var pnlLeft = new Panel { Dock = DockStyle.Fill, AutoScroll = true, Padding = new Padding(4) };
-
-            // Status-Label (Dock.Bottom, damit es immer unten ist)
+            // Status-Label ganz unten im Steuerungsbereich
             lblAutoStatus = new Label
             {
-                Text     = "Status: Bereit",
-                Dock     = DockStyle.Bottom,
-                Height   = 30,
-                Font     = new Font("Segoe UI", 9f, FontStyle.Bold),
-                Padding  = new Padding(4),
+                Text      = "Status: Bereit",
+                Dock      = DockStyle.Bottom,
+                Height    = 28,
+                Font      = new Font("Segoe UI", 9f, FontStyle.Bold),
+                Padding   = new Padding(4),
                 TextAlign = ContentAlignment.MiddleLeft
             };
-            pnlLeft.Controls.Add(lblAutoStatus);
-
-            // Gruppen von unten nach oben hinzufuegen (Dock.Top-Reihenfolge)
+            pnlControls.Controls.Add(lblAutoStatus);
 
             // Gruppe: Anzeige erstellen
             var grpAnzeige = new GroupBox { Text = "Anzeige erstellen", Dock = DockStyle.Top, Height = 110, Padding = new Padding(6) };
-            var pnlVorlageRow = new Panel { Dock = DockStyle.Top, Height = 30 };
-            pnlVorlageRow.Controls.Add(new Label { Text = "Vorlage:", Dock = DockStyle.Left, Width = 65, TextAlign = ContentAlignment.MiddleLeft });
+            var tblVorlage = new TableLayoutPanel { Dock = DockStyle.Top, Height = 30, ColumnCount = 2, RowCount = 1, Margin = new Padding(0) };
+            tblVorlage.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 60));
+            tblVorlage.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            tblVorlage.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+            tblVorlage.Controls.Add(new Label { Text = "Vorlage:", Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft }, 0, 0);
             cmbVorlageAuto = new ComboBox { Dock = DockStyle.Fill, DropDownStyle = ComboBoxStyle.DropDownList };
-            pnlVorlageRow.Controls.Add(cmbVorlageAuto);
-            grpAnzeige.Controls.Add(pnlVorlageRow);
-            btnAnzeigeErstellen = new Button { Text = "Anzeige einstellen", Dock = DockStyle.Bottom, Height = 34, Enabled = false };
+            tblVorlage.Controls.Add(cmbVorlageAuto, 1, 0);
+            grpAnzeige.Controls.Add(tblVorlage);
+
+            var pnlAnzeigeBtns = new TableLayoutPanel { Dock = DockStyle.Bottom, Height = 34, ColumnCount = 2 };
+            pnlAnzeigeBtns.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 70));
+            pnlAnzeigeBtns.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 30));
+            btnAnzeigeErstellen = new Button { Text = "Anzeige einstellen", Dock = DockStyle.Fill, Enabled = false };
+            btnAbbrechen = new Button { Text = "Abbrechen", Dock = DockStyle.Fill, Enabled = false, BackColor = System.Drawing.Color.IndianRed, ForeColor = System.Drawing.Color.White };
             btnAnzeigeErstellen.Click += BtnAnzeigeErstellen_Click;
-            grpAnzeige.Controls.Add(btnAnzeigeErstellen);
+            btnAbbrechen.Click += BtnAbbrechen_Click;
+            pnlAnzeigeBtns.Controls.Add(btnAnzeigeErstellen, 0, 0);
+            pnlAnzeigeBtns.Controls.Add(btnAbbrechen, 1, 0);
+            grpAnzeige.Controls.Add(pnlAnzeigeBtns);
 
-            // Gruppe: Login
-            var grpLogin = new GroupBox { Text = "Login", Dock = DockStyle.Top, Height = 70, Padding = new Padding(6) };
-            var pnlLoginBtns = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1 };
-            pnlLoginBtns.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
-            pnlLoginBtns.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
-            btnEinloggen        = new Button { Text = "Einloggen",         Dock = DockStyle.Fill, Height = 30, Enabled = false };
-            btnLoginBestaetigen = new Button { Text = "Login bestaetigen", Dock = DockStyle.Fill, Height = 30, Enabled = false };
-            btnEinloggen.Click        += BtnEinloggen_Click;
-            btnLoginBestaetigen.Click += BtnLoginBestaetigen_Click;
-            pnlLoginBtns.Controls.Add(btnEinloggen, 0, 0);
-            pnlLoginBtns.Controls.Add(btnLoginBestaetigen, 1, 0);
-            grpLogin.Controls.Add(pnlLoginBtns);
-
-            // Gruppe: Browser
-            var grpBrowser = new GroupBox { Text = "Browser", Dock = DockStyle.Top, Height = 70, Padding = new Padding(6) };
-            var pnlBrowserBtns = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1 };
+            // Gruppe: Browser & Login
+            var grpBrowser = new GroupBox { Text = "Browser & Login", Dock = DockStyle.Top, Height = 100, Padding = new Padding(6) };
+            var pnlBrowserBtns = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 2 };
             pnlBrowserBtns.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
             pnlBrowserBtns.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
-            btnBrowserStarten    = new Button { Text = "Browser starten",    Dock = DockStyle.Fill, Height = 30 };
-            btnBrowserSchliessen = new Button { Text = "Browser schliessen", Dock = DockStyle.Fill, Height = 30, Enabled = false };
-            btnBrowserStarten.Click    += BtnBrowserStarten_Click;
-            btnBrowserSchliessen.Click += BtnBrowserSchliessen_Click;
-            pnlBrowserBtns.Controls.Add(btnBrowserStarten, 0, 0);
-            pnlBrowserBtns.Controls.Add(btnBrowserSchliessen, 1, 0);
+            pnlBrowserBtns.RowStyles.Add(new RowStyle(SizeType.Percent, 50));
+            pnlBrowserBtns.RowStyles.Add(new RowStyle(SizeType.Percent, 50));
+
+            btnStartenUndEinloggen = new Button { Text = "Starten & Einloggen", Dock = DockStyle.Fill };
+            btnBrowserSchliessen   = new Button { Text = "Browser schliessen",  Dock = DockStyle.Fill, Enabled = false };
+            btnLoginBestaetigen    = new Button { Text = "Login bestaetigen",   Dock = DockStyle.Fill, Enabled = false };
+
+            // Unsichtbar behalten fuer interne Logik
+            btnBrowserStarten = new Button { Visible = false };
+            btnEinloggen      = new Button { Visible = false };
+
+            btnStartenUndEinloggen.Click += BtnStartenUndEinloggen_Click;
+            btnBrowserSchliessen.Click   += BtnBrowserSchliessen_Click;
+            btnLoginBestaetigen.Click    += BtnLoginBestaetigen_Click;
+
+            pnlBrowserBtns.Controls.Add(btnStartenUndEinloggen, 0, 0);
+            pnlBrowserBtns.Controls.Add(btnBrowserSchliessen,   1, 0);
+            pnlBrowserBtns.Controls.Add(btnLoginBestaetigen,    0, 1);
             grpBrowser.Controls.Add(pnlBrowserBtns);
 
-            // Dock.Top wird in umgekehrter Add-Reihenfolge gestapelt
-            pnlLeft.Controls.Add(grpAnzeige);
-            pnlLeft.Controls.Add(grpLogin);
-            pnlLeft.Controls.Add(grpBrowser);
+            // Dock.Top stapelt in umgekehrter Add-Reihenfolge: grpBrowser oben, grpAnzeige darunter
+            pnlControls.Controls.Add(grpAnzeige);
+            pnlControls.Controls.Add(grpBrowser);
 
-            split.Panel1.Controls.Add(pnlLeft);
+            // ---- Unterer Protokollbereich (füllt Rest) ----
+            var pnlProtokoll = new Panel { Dock = DockStyle.Fill, Padding = new Padding(4, 0, 4, 4) };
 
-            // ---- Rechte Protokollseite (Terminal-Design) ----
             var lblProtokoll = new Label
             {
                 Text    = "Protokoll:",
@@ -350,12 +385,14 @@ namespace KleinanzeigenTool
             var btnLeeren = new Button { Text = "Protokoll leeren", Dock = DockStyle.Bottom, Height = 28 };
             btnLeeren.Click += (s, e) => rtbProtokoll.Clear();
 
-            split.Panel2.Controls.Add(rtbProtokoll);
-            split.Panel2.Controls.Add(lblProtokoll);
-            split.Panel2.Controls.Add(btnLeeren);
+            pnlProtokoll.Controls.Add(rtbProtokoll);
+            pnlProtokoll.Controls.Add(lblProtokoll);
+            pnlProtokoll.Controls.Add(btnLeeren);
 
-            tab.Controls.Add(split);
-            split.SplitterDistance = 280;
+            // Fill zuerst hinzufügen, dann Top – so bleibt Fill unten
+            tab.Controls.Add(pnlProtokoll);
+            tab.Controls.Add(pnlControls);
+
             return tab;
         }
 
@@ -405,7 +442,7 @@ namespace KleinanzeigenTool
             };
             cmbWiederholungstyp.Items.AddRange(new object[]
             {
-                "Einmalig", "Stuendlich", "Taeglich", "Woechentlich", "Benutzerdefiniert"
+                "Einmalig", "Stuendlich", "Taeglich", "Woechentlich", "Monatlich", "Benutzerdefiniert"
             });
             cmbWiederholungstyp.SelectedIndex = 2;
             cmbWiederholungstyp.SelectedIndexChanged += CmbWiederholungstyp_SelectedIndexChanged;
@@ -481,10 +518,10 @@ namespace KleinanzeigenTool
                 FlowDirection = FlowDirection.LeftToRight,
                 Padding       = new Padding(3)
             };
-            var btnZpLoeschen = new Button { Text = "Ausgewaehlten loeschen", Width = 160, Height = 28 };
-            btnSchedulerStarten = new Button { Text = "Scheduler starten",  Width = 130, Height = 28 };
-            btnSchedulerStoppen = new Button { Text = "Scheduler stoppen",  Width = 130, Height = 28, Enabled = false };
-            lblSchedulerStatus  = new Label  { Text = "Scheduler: Gestoppt", Width = 180, Height = 28, TextAlign = ContentAlignment.MiddleLeft };
+            var btnZpLoeschen = new Button { Text = "Ausgewählten löschen", Width = 180, Height = 28 };
+            btnSchedulerStarten = new Button { Text = "Scheduler starten",  Width = 150, Height = 28 };
+            btnSchedulerStoppen = new Button { Text = "Scheduler stoppen",  Width = 150, Height = 28, Enabled = false };
+            lblSchedulerStatus  = new Label  { Text = "Scheduler: Gestoppt", Width = 200, Height = 28, TextAlign = ContentAlignment.MiddleLeft };
 
             btnZpLoeschen.Click       += BtnZeitplanLoeschen_Click;
             btnSchedulerStarten.Click += BtnSchedulerStarten_Click;
@@ -582,10 +619,30 @@ namespace KleinanzeigenTool
                 Text    = "Browser sichtbar (nicht headless)",
                 Left    = fx3,
                 Top     = y3,
-                Width   = 260,
+                Width   = 280,
                 Checked = true
             };
             pnl.Controls.Add(chkBrowserSichtbar);
+            y3 += 32;
+
+            chkWindowsAutostart = new CheckBox
+            {
+                Text  = "Programm automatisch mit Windows starten",
+                Left  = fx3,
+                Top   = y3,
+                Width = 320
+            };
+            pnl.Controls.Add(chkWindowsAutostart);
+            y3 += 32;
+
+            chkSchedulerAutostart = new CheckBox
+            {
+                Text  = "Scheduler automatisch starten beim Programmstart",
+                Left  = fx3,
+                Top   = y3,
+                Width = 340
+            };
+            pnl.Controls.Add(chkSchedulerAutostart);
             y3 += 32;
 
             var btnSpeichern = new Button
@@ -697,13 +754,24 @@ namespace KleinanzeigenTool
 
         private void LadeEinstellungenInUI(AppSettings s)
         {
-            txtEmail.Text            = s.Email;
-            txtPasswort.Text         = s.Passwort;
-            txtStandardPLZ.Text      = s.StandardPLZ;
-            txtStandardOrt.Text      = s.StandardOrt;
-            txtChromeDriverPfad.Text = s.ChromeDriverPfad;
-            numWartezeit.Value       = Math.Clamp(s.WarteZeitSekunden, 1, 30);
+            txtEmail.Text              = s.Email;
+            txtPasswort.Text           = s.Passwort;
+            txtStandardPLZ.Text        = s.StandardPLZ;
+            txtStandardOrt.Text        = s.StandardOrt;
+            txtChromeDriverPfad.Text   = s.ChromeDriverPfad;
+            numWartezeit.Value         = Math.Clamp(s.WarteZeitSekunden, 1, 30);
             chkBrowserSichtbar.Checked = s.BrowserSichtbar;
+            chkWindowsAutostart.Checked   = s.WindowsAutostart;
+            chkSchedulerAutostart.Checked = s.SchedulerAutostart;
+
+            if (s.SchedulerAutostart)
+            {
+                _scheduler.Starten();
+                btnSchedulerStarten.Enabled = false;
+                btnSchedulerStoppen.Enabled = true;
+                lblSchedulerStatus.Text     = "Scheduler: Läuft";
+                lblSchedulerStatus.ForeColor = Color.Green;
+            }
         }
 
         private void LadeVorlageInFormular(AdTemplate v)
@@ -713,6 +781,7 @@ namespace KleinanzeigenTool
             txtKategorie.Text           = v.Kategorie;
             txtUnterkategorie.Text      = v.Unterkategorie;
             txtArt.Text                 = v.Art;
+            cmbVersand.SelectedIndex    = v.Versand == "Nur Abholung" ? 1 : 0;
             rtbBeschreibung.Text        = v.Beschreibung;
             numPreis.Value              = v.Preis;
             cmbPreisTyp.SelectedIndex   = (int)v.PreisTyp;
@@ -720,7 +789,7 @@ namespace KleinanzeigenTool
             txtOrt.Text                 = v.Ort;
             lstBilder.Items.Clear();
             foreach (var pfad in v.BildPfade)
-                lstBilder.Items.Add(pfad);
+                lstBilder.Items.Add(new BildItem(pfad));
         }
 
         private void LeereVorlageFormular()
@@ -730,6 +799,7 @@ namespace KleinanzeigenTool
             txtKategorie.Text         = "";
             txtUnterkategorie.Text    = "";
             txtArt.Text               = "";
+            cmbVersand.SelectedIndex  = 0;
             rtbBeschreibung.Text      = "";
             numPreis.Value            = 0;
             cmbPreisTyp.SelectedIndex = 1;
@@ -777,12 +847,13 @@ namespace KleinanzeigenTool
             _aktuelleVorlage.Kategorie     = txtKategorie.Text.Trim();
             _aktuelleVorlage.Unterkategorie = txtUnterkategorie.Text.Trim();
             _aktuelleVorlage.Art           = txtArt.Text.Trim();
+            _aktuelleVorlage.Versand       = cmbVersand.SelectedItem?.ToString() ?? "Versand möglich";
             _aktuelleVorlage.Beschreibung  = rtbBeschreibung.Text;
             _aktuelleVorlage.Preis       = numPreis.Value;
             _aktuelleVorlage.PreisTyp    = (PreisTyp)cmbPreisTyp.SelectedIndex;
             _aktuelleVorlage.PLZ         = txtPLZ.Text.Trim();
             _aktuelleVorlage.Ort         = txtOrt.Text.Trim();
-            _aktuelleVorlage.BildPfade   = lstBilder.Items.Cast<string>().ToList();
+            _aktuelleVorlage.BildPfade   = lstBilder.Items.Cast<BildItem>().Select(b => b.FullPath).ToList();
 
             if (!_vorlagen.Any(v => v.Id == _aktuelleVorlage.Id))
                 _vorlagen.Add(_aktuelleVorlage);
@@ -829,14 +900,32 @@ namespace KleinanzeigenTool
             };
             if (ofd.ShowDialog() == DialogResult.OK)
                 foreach (var file in ofd.FileNames)
-                    if (!lstBilder.Items.Contains(file))
-                        lstBilder.Items.Add(file);
+                    if (!lstBilder.Items.Cast<BildItem>().Any(b => b.FullPath == file))
+                        lstBilder.Items.Add(new BildItem(file));
         }
 
         private void BtnBildEntfernen_Click(object? sender, EventArgs e)
         {
             if (lstBilder.SelectedIndex >= 0)
                 lstBilder.Items.RemoveAt(lstBilder.SelectedIndex);
+        }
+
+        private sealed class BildItem
+        {
+            public string FullPath { get; }
+            public BildItem(string path) { FullPath = path; }
+            public override string ToString() => System.IO.Path.GetFileName(FullPath);
+        }
+
+        private void BildVerschieben(int richtung)
+        {
+            int idx = lstBilder.SelectedIndex;
+            int ziel = idx + richtung;
+            if (idx < 0 || ziel < 0 || ziel >= lstBilder.Items.Count) return;
+            var item = lstBilder.Items[idx];
+            lstBilder.Items.RemoveAt(idx);
+            lstBilder.Items.Insert(ziel, item);
+            lstBilder.SelectedIndex = ziel;
         }
 
         // ================================================================
@@ -855,6 +944,38 @@ namespace KleinanzeigenTool
             catch
             {
                 btnBrowserStarten.Enabled = true;
+            }
+        }
+
+        private async void BtnStartenUndEinloggen_Click(object? sender, EventArgs e)
+        {
+            btnStartenUndEinloggen.Enabled = false;
+            btnBrowserSchliessen.Enabled   = false;
+            try
+            {
+                await _automation.BrowserStartenAsync();
+                btnBrowserSchliessen.Enabled = true;
+                bool erfolg = await _automation.EinloggenAsync();
+                if (erfolg)
+                {
+                    btnAnzeigeErstellen.Enabled = true;
+                }
+                else
+                {
+                    btnLoginBestaetigen.Enabled = true;
+                    MessageBox.Show(
+                        "Bitte CAPTCHA / 2FA im Browser loesen und dann 'Login bestaetigen' klicken.",
+                        "Manuelle Aktion erforderlich",
+                        MessageBoxButtons.OK, MessageBoxIcon.Information);
+                }
+            }
+            catch
+            {
+                btnBrowserSchliessen.Enabled = false;
+            }
+            finally
+            {
+                btnStartenUndEinloggen.Enabled = true;
             }
         }
 
@@ -897,6 +1018,16 @@ namespace KleinanzeigenTool
             btnLoginBestaetigen.Enabled = false;
         }
 
+        private void BtnAbbrechen_Click(object? sender, EventArgs e)
+        {
+            btnAbbrechen.Enabled = false;
+            _automation.BrowserSchliessen();
+            btnAnzeigeErstellen.Enabled = true;
+            btnStartenUndEinloggen.Enabled = true;
+            btnBrowserSchliessen.Enabled = false;
+            btnLoginBestaetigen.Enabled = false;
+        }
+
         private async void BtnAnzeigeErstellen_Click(object? sender, EventArgs e)
         {
             int idx = cmbVorlageAuto.SelectedIndex;
@@ -908,6 +1039,7 @@ namespace KleinanzeigenTool
             }
 
             btnAnzeigeErstellen.Enabled = false;
+            btnAbbrechen.Enabled = true;
             var vorlage = _vorlagen[idx];
             bool erfolg = await _automation.AnzeigeErstellenAsync(vorlage);
             if (erfolg)
@@ -916,6 +1048,7 @@ namespace KleinanzeigenTool
                 _dataManager.SpeichereVorlagen(_vorlagen);
             }
             btnAnzeigeErstellen.Enabled = true;
+            btnAbbrechen.Enabled = false;
         }
 
         // Thread-sichere Protokoll-Ausgabe
@@ -960,7 +1093,7 @@ namespace KleinanzeigenTool
 
         private void CmbWiederholungstyp_SelectedIndexChanged(object? sender, EventArgs e)
         {
-            bool benutzerdefiniert = cmbWiederholungstyp.SelectedIndex == 4;
+            bool benutzerdefiniert = cmbWiederholungstyp.SelectedItem?.ToString() == "Benutzerdefiniert";
             lblIntervall.Visible  = benutzerdefiniert;
             numIntervall.Visible  = benutzerdefiniert;
         }
@@ -1055,20 +1188,41 @@ namespace KleinanzeigenTool
         {
             var settings = new AppSettings
             {
-                Email             = txtEmail.Text.Trim(),
-                Passwort          = txtPasswort.Text,
-                StandardPLZ       = txtStandardPLZ.Text.Trim(),
-                StandardOrt       = txtStandardOrt.Text.Trim(),
-                ChromeDriverPfad  = txtChromeDriverPfad.Text.Trim(),
-                WarteZeitSekunden = (int)numWartezeit.Value,
-                BrowserSichtbar   = chkBrowserSichtbar.Checked
+                Email              = txtEmail.Text.Trim(),
+                Passwort           = txtPasswort.Text,
+                StandardPLZ        = txtStandardPLZ.Text.Trim(),
+                StandardOrt        = txtStandardOrt.Text.Trim(),
+                ChromeDriverPfad   = txtChromeDriverPfad.Text.Trim(),
+                WarteZeitSekunden  = (int)numWartezeit.Value,
+                BrowserSichtbar    = chkBrowserSichtbar.Checked,
+                WindowsAutostart   = chkWindowsAutostart.Checked,
+                SchedulerAutostart = chkSchedulerAutostart.Checked
             };
 
             _dataManager.SpeichereEinstellungen(settings);
             _automation.AktualisierEinstellungen(settings);
+            SetzeWindowsAutostart(settings.WindowsAutostart);
 
             MessageBox.Show("Einstellungen gespeichert.", "Erfolg",
                 MessageBoxButtons.OK, MessageBoxIcon.Information);
+        }
+
+        private static void SetzeWindowsAutostart(bool aktiv)
+        {
+            const string keyName = "KleinanzeigenTool";
+            using var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(
+                @"Software\Microsoft\Windows\CurrentVersion\Run", writable: true);
+            if (key == null) return;
+
+            if (aktiv)
+            {
+                string exePfad = System.Diagnostics.Process.GetCurrentProcess().MainModule!.FileName;
+                key.SetValue(keyName, $"\"{exePfad}\"");
+            }
+            else
+            {
+                key.DeleteValue(keyName, throwOnMissingValue: false);
+            }
         }
 
         // ================================================================

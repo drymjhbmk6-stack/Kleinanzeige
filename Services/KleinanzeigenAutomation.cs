@@ -34,6 +34,7 @@ namespace KleinanzeigenTool.Services
 
         public void ManuellerLoginBestaetigt()
         {
+            AkzeptiereCookieBanner();
             IstAngemeldet = true;
             Log("Login manuell vom Benutzer bestaetigt.");
             Status("Eingeloggt (manuell bestaetigt)");
@@ -214,8 +215,6 @@ namespace KleinanzeigenTool.Services
                     Status("Einloggen...");
                     _driver.Navigate().GoToUrl("https://www.kleinanzeigen.de/m-einloggen.html");
 
-                    AkzeptiereCookieBanner();
-
                     // ========== SCHRITT 1: E-Mail eingeben ==========
                     // Ein kombinierter Selektor statt sequenzieller Einzelsuche
                     var emailField = WaitForElement(By.CssSelector(
@@ -279,6 +278,7 @@ namespace KleinanzeigenTool.Services
                         return false;
                     }
 
+                    AkzeptiereCookieBanner();
                     IstAngemeldet = true;
                     Log("Erfolgreich eingeloggt!");
                     Status("Eingeloggt");
@@ -313,39 +313,41 @@ namespace KleinanzeigenTool.Services
                     _driver.Navigate().GoToUrl("https://www.kleinanzeigen.de/p-anzeige-aufgeben.html");
                     Warten(_settings.WarteZeitSekunden);
 
-                    // Cookie-Banner wegklicken falls er erscheint
-                    AkzeptiereCookieBanner();
 
                     // Kategorie-Baum: Stufe 1 → Stufe 2 → Stufe 3
+                    // Nur <a>-Links oder <span> innerhalb von Listenelementen treffen – kein Breadcrumb o.ä.
                     if (!string.IsNullOrWhiteSpace(vorlage.Kategorie))
                     {
                         Log($"Waehle Kategorie: {vorlage.Kategorie}...");
-                        var kat1 = WaitForElement(By.XPath($"//*[normalize-space(text())='{vorlage.Kategorie}']"), 8);
+                        var kat1 = WaitForElement(By.XPath(
+                            $"//li//span[normalize-space(.)='{vorlage.Kategorie}'] | //li/a[normalize-space(.)='{vorlage.Kategorie}']"), 8);
                         if (kat1 != null)
                         {
                             kat1.Click();
                             Log($"{vorlage.Kategorie} geklickt.");
-                            Warten(1);
+                            Warten(2);
 
                             if (!string.IsNullOrWhiteSpace(vorlage.Unterkategorie))
                             {
                                 Log($"Waehle Unterkategorie: {vorlage.Unterkategorie}...");
-                                var kat2 = WaitForElement(By.XPath($"//*[normalize-space(text())='{vorlage.Unterkategorie}']"), 5);
+                                var kat2 = WaitForElement(By.XPath(
+                                    $"//li//span[normalize-space(.)='{vorlage.Unterkategorie}'] | //li/a[normalize-space(.)='{vorlage.Unterkategorie}']"), 5);
                                 if (kat2 != null)
                                 {
                                     kat2.Click();
                                     Log($"{vorlage.Unterkategorie} geklickt.");
-                                    Warten(1);
+                                    Warten(2);
 
                                     if (!string.IsNullOrWhiteSpace(vorlage.Art))
                                     {
                                         Log($"Waehle Art: {vorlage.Art}...");
-                                        var kat3 = WaitForElement(By.XPath($"//*[normalize-space(text())='{vorlage.Art}']"), 5);
+                                        var kat3 = WaitForElement(By.XPath(
+                                            $"//li//span[normalize-space(.)='{vorlage.Art}'] | //li/a[normalize-space(.)='{vorlage.Art}']"), 5);
                                         if (kat3 != null)
                                         {
                                             kat3.Click();
                                             Log($"{vorlage.Art} geklickt.");
-                                            Warten(1);
+                                            Warten(2);
                                         }
                                         else Log($"'{vorlage.Art}' nicht gefunden.");
                                     }
@@ -358,22 +360,33 @@ namespace KleinanzeigenTool.Services
 
                     // Weiter zu Schritt 2
                     Log("Klicke Weiter zu Schritt 2...");
-                    bool weiterGeklickt = TryClickElement(
-                        By.XPath("//button[contains(.,'Weiter')] | //a[contains(.,'Weiter')]"),
-                        "Weiter-Button geklickt");
+                    var weiterBtn = WaitForElement(
+                        By.XPath("//button[normalize-space(.)='Weiter'] | //a[normalize-space(.)='Weiter']"), 5);
 
-                    if (!weiterGeklickt)
-                        weiterGeklickt = TryClickElement(
-                            By.CssSelector("#pstad-cat-btn, button[type='submit'], .btn-prm-lrg"),
-                            "Weiter-Button (CSS) geklickt");
-
-                    Warten(_settings.WarteZeitSekunden);
-
-                    if (!_driver.Url.Contains("schritt2"))
+                    if (weiterBtn != null)
                     {
-                        Log("Direktnavigation zu Schritt 2...");
-                        _driver.Navigate().GoToUrl("https://www.kleinanzeigen.de/p-anzeige-aufgeben-schritt2.html");
-                        Warten(_settings.WarteZeitSekunden);
+                        // Per JavaScript klicken (umgeht Overlay-Probleme)
+                        ((IJavaScriptExecutor)_driver!).ExecuteScript("arguments[0].click();", weiterBtn);
+                        Log("Weiter-Button per JS geklickt.");
+                    }
+                    else
+                    {
+                        Fehler("Weiter-Button nicht gefunden.");
+                        return false;
+                    }
+
+                    // Warten bis URL auf schritt2 wechselt (max. 15 Sek.)
+                    try
+                    {
+                        var waitNav = new WebDriverWait(_driver!, TimeSpan.FromSeconds(15));
+                        waitNav.Until(d => d.Url.Contains("schritt2"));
+                        Log("Schritt 2 geladen.");
+                        Warten(1);
+                    }
+                    catch
+                    {
+                        Fehler("Schritt 2 wurde nicht erreicht – Kategorie vollstaendig ausgewaehlt?");
+                        return false;
                     }
 
                     // Titel
@@ -388,12 +401,20 @@ namespace KleinanzeigenTool.Services
                     Log("Titel eingegeben.");
                     Warten(1);
 
-                    // Beschreibung
-                    var beschField = WaitForElement(By.CssSelector("#pstad-descrptn, textarea[name='description'], textarea[id*='descr']"), 5);
+                    // Beschreibung – React-kompatibler Setter (Emoji-sicher)
+                    var beschField = WaitForElement(By.CssSelector("#pstad-descrptn, textarea[name='description'], textarea[id*='descr'], textarea"), 5);
                     if (beschField != null)
                     {
-                        beschField.Clear();
-                        beschField.SendKeys(vorlage.Beschreibung);
+                        var js = (IJavaScriptExecutor)_driver!;
+                        // React erkennt nur aenderungen ueber den nativen Setter
+                        js.ExecuteScript(@"
+                            var el = arguments[0];
+                            var val = arguments[1];
+                            var setter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value').set;
+                            setter.call(el, val);
+                            el.dispatchEvent(new Event('input',  { bubbles: true }));
+                            el.dispatchEvent(new Event('change', { bubbles: true }));
+                        ", beschField, vorlage.Beschreibung);
                         Log("Beschreibung eingegeben.");
                         Warten(1);
                     }
@@ -402,6 +423,23 @@ namespace KleinanzeigenTool.Services
                         Log("Beschreibungs-Feld nicht gefunden, ueberspringe.");
                     }
 
+                    // Versand – Custom-Dropdown: erst oeffnen, dann Option klicken
+                    string versandWert = string.IsNullOrWhiteSpace(vorlage.Versand) ? "Versand möglich" : vorlage.Versand;
+                    Log($"Setze Versand: {versandWert}...");
+                    var versandTrigger = WaitForElement(By.XPath(
+                        "//*[normalize-space(text())='Versand']/following::*[@role='combobox' or @role='button'][1] | " +
+                        "//*[normalize-space(text())='Versand']/following::select[1]"), 5);
+                    if (versandTrigger != null)
+                    {
+                        versandTrigger.Click();
+                        Warten(1);
+                        TryClickElement(
+                            By.XPath($"//*[normalize-space(text())='{versandWert}']"),
+                            $"{versandWert} ausgewaehlt");
+                    }
+                    else Log("Versand-Feld nicht gefunden, ueberspringe.");
+                    Warten(1);
+
                     // Preis
                     if (vorlage.PreisTyp != PreisTyp.ZuVerschenken)
                     {
@@ -409,7 +447,7 @@ namespace KleinanzeigenTool.Services
                         if (preisField != null)
                         {
                             preisField.Clear();
-                            preisField.SendKeys(vorlage.Preis.ToString("F2").Replace(",", "."));
+                            preisField.SendKeys(((int)vorlage.Preis).ToString());
                             Log($"Preis eingegeben: {vorlage.Preis:F2} EUR");
                             Warten(1);
                         }
@@ -422,13 +460,15 @@ namespace KleinanzeigenTool.Services
                     if (vorlage.BildPfade.Count > 0)
                     {
                         Log($"Lade {vorlage.BildPfade.Count} Bild(er) hoch...");
-                        var fileInput = WaitForElement(By.CssSelector("input[type='file']"), 5);
-                        if (fileInput != null)
+                        if (WaitForElement(By.CssSelector("input[type='file']"), 5) != null)
                         {
                             foreach (var pfad in vorlage.BildPfade)
                             {
                                 if (File.Exists(pfad))
                                 {
+                                    // Vor jedem Upload neu suchen (verhindert stale element)
+                                    var fileInput = WaitForElement(By.CssSelector("input[type='file']"), 5);
+                                    if (fileInput == null) break;
                                     fileInput.SendKeys(pfad);
                                     Warten(2);
                                     Log($"Bild hochgeladen: {Path.GetFileName(pfad)}");
@@ -464,14 +504,21 @@ namespace KleinanzeigenTool.Services
                         }
                     }
 
-                    // Vorschau
-                    Log("Klicke auf Vorschau...");
-                    TryClickElement(By.Id("pstad-frmprview"), "Vorschau geklickt");
-                    Warten(_settings.WarteZeitSekunden);
 
-                    // Absenden
-                    Log("Klicke auf Absenden...");
-                    TryClickElement(By.Id("pstad-submit"), "Anzeige abgesendet");
+                    // Anzeige aufgeben
+                    Log("Klicke auf Anzeige aufgeben...");
+                    var submitBtn = WaitForElement(By.XPath(
+                        "//button[normalize-space(.)='Anzeige aufgeben'] | //input[@value='Anzeige aufgeben']"), 5);
+                    if (submitBtn != null)
+                    {
+                        ((IJavaScriptExecutor)_driver!).ExecuteScript("arguments[0].click();", submitBtn);
+                        Log("Anzeige aufgeben geklickt.");
+                    }
+                    else
+                    {
+                        Fehler("Anzeige-aufgeben-Button nicht gefunden.");
+                        return false;
+                    }
                     Warten(_settings.WarteZeitSekunden);
 
                     Log($"Anzeige '{vorlage.Titel}' erfolgreich erstellt!");

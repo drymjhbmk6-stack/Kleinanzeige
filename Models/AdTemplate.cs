@@ -16,6 +16,7 @@ namespace KleinanzeigenTool.Models
         Stuendlich,
         Taeglich,
         Woechentlich,
+        Monatlich,
         Benutzerdefiniert
     }
 
@@ -28,6 +29,7 @@ namespace KleinanzeigenTool.Models
         public string Kategorie { get; set; } = "";
         public string Unterkategorie { get; set; } = "";
         public string Art { get; set; } = "";
+        public string Versand { get; set; } = "Versand möglich";
         public decimal Preis { get; set; }
         public PreisTyp PreisTyp { get; set; } = PreisTyp.VB;
         public string PLZ { get; set; } = "";
@@ -58,5 +60,7 @@ namespace KleinanzeigenTool.Models
         public string ChromeDriverPfad { get; set; } = "";
         public bool BrowserSichtbar { get; set; } = true;
         public int WarteZeitSekunden { get; set; } = 3;
+        public bool WindowsAutostart { get; set; } = false;
+        public bool SchedulerAutostart { get; set; } = false;
     }
 }

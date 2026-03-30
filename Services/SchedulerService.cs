@@ -113,6 +113,7 @@ namespace KleinanzeigenTool.Services
                 ScheduleType.Stuendlich        => basis.AddHours(1),
                 ScheduleType.Taeglich          => basis.AddDays(1),
                 ScheduleType.Woechentlich      => basis.AddDays(7),
+                ScheduleType.Monatlich         => basis.AddMonths(1),
                 ScheduleType.Benutzerdefiniert => basis.AddHours(eintrag.IntervallStunden),
                 _                              => basis.AddDays(1)
             };
