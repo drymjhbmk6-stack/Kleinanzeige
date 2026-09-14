@@ -3,7 +3,14 @@
     "allow": [
       "Bash(dotnet build:*)",
       "Bash(taskkill /PID 46040 /F)",
-      "Bash(gh auth:*)"
+      "Bash(gh auth:*)",
+      "Bash(git config:*)",
+      "PowerShell($p = @\\(\"C:\\\\Program Files\\\\Google\\\\Chrome\\\\Application\\\\chrome.exe\",\"C:\\\\Program Files \\(x86\\)\\\\Google\\\\Chrome\\\\Application\\\\chrome.exe\"\\) | Where-Object { Test-Path $_ } | Select-Object -First 1; if \\($p\\) { \"Chrome: \" + \\(Get-Item $p\\).VersionInfo.ProductVersion } else { \"Chrome nicht gefunden\" })",
+      "PowerShell(dotnet build -c Release 2>&1)",
+      "PowerShell(Get-ChildItem \"C:\\\\Cam2Rent\\\\Kleinanzeige\\\\bin\\\\Release\\\\net8.0-windows\\\\KleinanzeigenTool.exe\",\"C:\\\\Cam2Rent\\\\Kleinanzeige\\\\bin\\\\Release\\\\net8.0-windows\\\\KleinanzeigenTool.dll\" -ErrorAction SilentlyContinue | Select-Object Name,LastWriteTime,Length | Format-Table -AutoSize; \"--- Profil-Ordner ---\"; $p=\"$env:APPDATA\\\\KleinanzeigenTool\"; if \\(Test-Path $p\\) { Get-ChildItem $p | Select-Object Name,LastWriteTime | Format-Table -AutoSize } else { \"nicht vorhanden\" })",
+      "Bash(git diff *)",
+      "Bash(git add *)",
+      "Bash(git commit *)"
     ]
   }
 }

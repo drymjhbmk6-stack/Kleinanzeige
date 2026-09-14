@@ -95,6 +95,36 @@ namespace KleinanzeigenTool.Services
             }
         }
 
+        /// <summary>
+        /// Erkennt die Sperrseite von Kleinanzeigen. Ist sie da, hilft nur abwarten –
+        /// weitere Versuche verlaengern die Sperre nur. Deshalb sauber abbrechen
+        /// statt blind weiterzuklicken.
+        /// </summary>
+        private bool SperreErkannt()
+        {
+            try
+            {
+                string seite = _driver!.PageSource;
+                bool gesperrt =
+                    seite.Contains("vorübergehend gesperrt") ||
+                    seite.Contains("voruebergehend gesperrt") ||
+                    seite.Contains("temporarily blocked") ||
+                    seite.Contains("Zugriff verweigert");
+
+                if (!gesperrt) return false;
+
+                Fehler("Kleinanzeigen hat den Zugriff voruebergehend gesperrt. " +
+                       "Vorgang abgebrochen. Bitte 1-2 Stunden warten, dann erneut " +
+                       "versuchen – weitere Versuche verlaengern die Sperre.");
+                Status("Vorübergehend gesperrt");
+                return true;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
         private IWebElement? WaitForElement(By by, int timeoutSekunden)
         {
             try
@@ -138,18 +168,33 @@ namespace KleinanzeigenTool.Services
 
                     var options = new ChromeOptions();
                     options.AddArgument("--disable-blink-features=AutomationControlled");
-                    options.AddArgument("--user-agent=Mozilla/5.0 (Windows NT 10.0; Win64; x64) " +
-                        "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36");
                     options.AddExcludedArgument("enable-automation");
                     options.AddAdditionalOption("useAutomationExtension", false);
+
+                    // BEWUSST kein fester User-Agent:
+                    // --user-agent aendert nur den UA-String, nicht die Client Hints
+                    // (Sec-CH-UA / navigator.userAgentData). Ein fest verdrahteter
+                    // "Chrome/131"-String bei tatsaechlich installiertem Chrome 152
+                    // widerspricht sich selbst und ist trivial als Bot erkennbar.
+
+                    // Dauerhaftes, eigenes Chrome-Profil (nicht das normale Nutzerprofil,
+                    // sonst Konflikt mit laufendem Chrome). Cookies und Session bleiben
+                    // erhalten -> nur EIN Login noetig statt bei jedem Start ein neuer.
+                    // Wiederholte Neu-Logins sind der Hauptgrund fuer die Sperre.
+                    string profilDir = Path.Combine(
+                        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+                        "KleinanzeigenTool", "ChromeProfil");
+                    Directory.CreateDirectory(profilDir);
+                    options.AddArgument($"--user-data-dir={profilDir}");
+                    Log($"Chrome-Profil: {profilDir}");
 
                     if (!_settings.BrowserSichtbar)
                         options.AddArgument("--headless=new");
 
                     // ChromeDriver-Pfad bestimmen:
-                    // 1. Benutzerdefiniert (Einstellungen)
-                    // 2. Build-Verzeichnis (NuGet-Paket)
-                    // 3. Fallback: Selenium sucht selbst
+                    // 1. Benutzerdefiniert (Einstellungen) - falls gesetzt
+                    // 2. Selenium Manager: laedt automatisch den zur Chrome-Version
+                    //    passenden Treiber herunter (kein manuelles Pflegen noetig)
                     string? driverDir = null;
 
                     if (!string.IsNullOrWhiteSpace(_settings.ChromeDriverPfad))
@@ -161,26 +206,17 @@ namespace KleinanzeigenTool.Services
                             driverDir = Path.GetDirectoryName(_settings.ChromeDriverPfad);
                     }
 
-                    if (driverDir == null)
-                    {
-                        // Im Build-Verzeichnis suchen
-                        string exeDir = Path.GetDirectoryName(
-                            System.Reflection.Assembly.GetExecutingAssembly().Location)!;
-                        if (File.Exists(Path.Combine(exeDir, "chromedriver.exe")))
-                            driverDir = exeDir;
-                    }
-
                     ChromeDriver driver;
                     if (driverDir != null)
                     {
-                        Log($"ChromeDriver gefunden in: {driverDir}");
+                        Log($"Benutzerdefinierter ChromeDriver: {driverDir}");
                         var service = ChromeDriverService.CreateDefaultService(driverDir);
                         service.HideCommandPromptWindow = true;
                         driver = new ChromeDriver(service, options);
                     }
                     else
                     {
-                        Log("Kein lokaler ChromeDriver gefunden, Selenium sucht automatisch...");
+                        Log("Selenium Manager ermittelt passenden ChromeDriver automatisch...");
                         driver = new ChromeDriver(options);
                     }
 
@@ -214,6 +250,19 @@ namespace KleinanzeigenTool.Services
                     Log("Navigiere zur Login-Seite...");
                     Status("Einloggen...");
                     _driver.Navigate().GoToUrl("https://www.kleinanzeigen.de/m-einloggen.html");
+                    Warten(2);
+
+                    if (SperreErkannt()) return false;
+
+                    // Dank dauerhaftem Profil kann die Session noch gueltig sein –
+                    // dann leitet Kleinanzeigen von der Login-Seite direkt weiter.
+                    if (!_driver.Url.Contains("einloggen"))
+                    {
+                        IstAngemeldet = true;
+                        Log("Bereits eingeloggt (Session aus dem Chrome-Profil) – kein neuer Login noetig.");
+                        Status("Eingeloggt");
+                        return true;
+                    }
 
                     // ========== SCHRITT 1: E-Mail eingeben ==========
                     // Ein kombinierter Selektor statt sequenzieller Einzelsuche
@@ -312,6 +361,8 @@ namespace KleinanzeigenTool.Services
 
                     _driver.Navigate().GoToUrl("https://www.kleinanzeigen.de/p-anzeige-aufgeben.html");
                     Warten(_settings.WarteZeitSekunden);
+
+                    if (SperreErkannt()) return false;
 
 
                     // Kategorie-Baum: Stufe 1 → Stufe 2 → Stufe 3
